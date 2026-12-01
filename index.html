@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>아두이노 스마트 조명 무선 제어판</title>
+  <style>
+    * { box-sizing: border-box; font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; }
+    body {
+      margin: 0; padding: 24px;
+      background: #0f172a; color: #f8fafc;
+      display: flex; justify-content: center;
+    }
+    .container { width: 100%; max-width: 720px; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #1e293b; padding: 18px 24px; border-radius: 16px;
+      margin-bottom: 20px; border: 1px solid #334155;
+    }
+    h1 { margin: 0; font-size: 1.25rem; }
+    .status-badge {
+      display: inline-block; font-size: 0.85rem; padding: 4px 10px;
+      border-radius: 999px; background: #334155; color: #94a3b8; margin-top: 6px;
+    }
+    .status-badge.connected { background: #064e3b; color: #34d399; }
+    .btn-connect {
+      background: #2563eb; color: white; border: none; padding: 12px 20px;
+      border-radius: 10px; font-size: 0.95rem; font-weight: bold; cursor: pointer;
+    }
+    .btn-connect:hover { background: #1d4ed8; }
+    .btn-connect.disconnect { background: #dc2626; }
+
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-bottom: 20px; }
+    .card {
+      background: #1e293b; padding: 20px; border-radius: 16px;
+      border: 1px solid #334155;
+    }
+    .card-title { font-size: 0.85rem; color: #94a3b8; margin-bottom: 8px; }
+    .card-value { font-size: 1.6rem; font-weight: bold; }
+    .sub-text { font-size: 0.85rem; color: #64748b; margin-top: 4px; }
+    .active-glow { color: #facc15; text-shadow: 0 0 12px rgba(250, 204, 21, 0.4); }
+
+    .control-section {
+      background: #1e293b; padding: 20px; border-radius: 16px;
+      border: 1px solid #334155; margin-bottom: 16px;
+    }
+    .section-header { font-size: 1rem; font-weight: bold; margin-bottom: 14px; color: #e2e8f0; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 10px; }
+    .ctrl-btn {
+      flex: 1; min-width: 100px; padding: 14px 12px;
+      background: #334155; color: #f8fafc; border: 1px solid #475569;
+      border-radius: 12px; font-size: 0.95rem; font-weight: bold; cursor: pointer;
+      transition: 0.15s;
+    }
+    .ctrl-btn:hover { background: #475569; transform: translateY(-1px); }
+    .ctrl-btn:active { transform: translateY(0); }
+    .ctrl-btn.primary { background: #0284c7; border-color: #38bdf8; }
+    .ctrl-btn.primary:hover { background: #0369a1; }
+    .ctrl-btn.switch-on { background: #ca8a04; border-color: #facc15; color: #fff; }
+
+    .log-box {
+      background: #020617; border: 1px solid #1e293b; border-radius: 12px;
+      padding: 12px 16px; height: 120px; overflow-y: auto;
+      font-family: Consolas, monospace; font-size: 0.82rem; color: #94a3b8;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>💡 스마트 조명 무선 제어 대시보드</h1>
+        <span id="connStatus" class="status-badge">연결 안 됨 (HC-06 / COM5)</span>
+      </div>
+      <button id="connectBtn" class="btn-connect" onclick="toggleConnection()">블루투스 연결</button>
+    </header>
+
+    <!-- 실시간 센서 및 조명 상태 -->
+    <div class="grid">
+      <div class="card">
+        <div class="card-title">☀️ 현재 조도 센서 값</div>
+        <div id="lightVal" class="card-value">-</div>
+        <div id="lightDesc" class="sub-text">기준값 520 미만 시 어두움</div>
+      </div>
+      <div class="card">
+        <div class="card-title">🏃 인체 움직임 감지 (PIR)</div>
+        <div id="motionVal" class="card-value">-</div>
+        <div class="sub-text">어두울 때 감지 시 10초 점등</div>
+      </div>
+      <div class="card">
+        <div class="card-title">🌙 무드등 상태 (D9)</div>
+        <div id="moodVal" class="card-value">-</div>
+        <div class="sub-text">자동 / 수동 밝기 조절</div>
+      </div>
+      <div class="card">
+        <div class="card-title">🛋️ 스위치등 상태 (D10)</div>
+        <div id="switchVal" class="card-value">-</div>
+        <div class="sub-text">수동 원격 ON / OFF</div>
+      </div>
+    </div>
+
+    <!-- 스위치등 제어 -->
+    <div class="control-section">
+      <div class="section-header">스위치등 제어 (LED 2)</div>
+      <div class="btn-group">
+        <button id="switchBtn" class="ctrl-btn primary" onclick="sendCmd('L')">스위치등 켜기 / 끄기 (L)</button>
+        <button class="ctrl-btn" onclick="sendCmd('S')">현재 상태 새로고침 (S)</button>
+      </div>
+    </div>
+
+    <!-- 무드등 제어 -->
+    <div class="control-section">
+      <div class="section-header">무드등 모드 및 밝기 제어 (LED 1)</div>
+      <div class="btn-group">
+        <button class="ctrl-btn primary" onclick="sendCmd('A')">자동 센서 모드 (A)</button>
+        <button class="ctrl-btn" onclick="sendCmd('0')">끄기 0% (0)</button>
+        <button class="ctrl-btn" onclick="sendCmd('1')">1단계 약 (1)</button>
+        <button class="ctrl-btn" onclick="sendCmd('2')">2단계 중 (2)</button>
+        <button class="ctrl-btn" onclick="sendCmd('3')">3단계 강 (3)</button>
+      </div>
+    </div>
+
+    <!-- 수신 로그 -->
+    <div class="log-box" id="logBox">시리얼 수신 대기 중...</div>
+  </div>
+
+  <script>
+    let port, writer, reader, readableStreamClosed, writableStreamClosed;
+    let isConnected = false;
+
+    if (!('serial' in navigator)) {
+      alert('이 브라우저는 시리얼 통신을 지원하지 않습니다. Chrome 또는 Edge 브라우저로 열어주세요.');
+    }
+
+    async function toggleConnection() {
+      if (isConnected) {
+        await disconnectSerial();
+      } else {
+        await connectSerial();
+      }
+    }
+
+    async function connectSerial() {
+      try {
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 9600 });
+
+        const textEncoder = new TextEncoderStream();
+        writableStreamClosed = textEncoder.readable.pipeTo(port.writable);
+        writer = textEncoder.writable.getWriter();
+
+        isConnected = true;
+        updateConnUI(true);
+        appendLog('>> 블루투스 포트(9600 bps)에 연결되었습니다.');
+
+        const textDecoder = new TextDecoderStream();
+        readableStreamClosed = port.readable.pipeTo(textDecoder.writable);
+        reader = textDecoder.readable.getReader();
+
+        readLoop();
+      } catch (err) {
+        appendLog('>> 연결 실패: ' + err.message);
+      }
+    }
+
+    async function disconnectSerial() {
+      isConnected = false;
+      try {
+        if (reader) {
+          await reader.cancel();
+          await readableStreamClosed.catch(() => {});
+        }
+        if (writer) {
+          await writer.close();
+          await writableStreamClosed.catch(() => {});
+        }
+        if (port) {
+          await port.close();
+        }
+      } catch (e) {}
+      updateConnUI(false);
+      appendLog('>> 연결이 안전하게 해제되었습니다.');
+    }
+
+    async function readLoop() {
+      let buffer = '';
+      try {
+        while (isConnected) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value) {
+            buffer += value;
+            const lines = buffer.split('\n');
+            buffer = lines.pop();
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (trimmed) {
+                appendLog(trimmed);
+                parseStatus(trimmed);
+              }
+            }
+          }
+        }
+      } catch (err) {
+        if (isConnected) {
+          appendLog('>> 통신 중단: ' + err.message);
+          updateConnUI(false);
+        }
+      }
+    }
+
+    function parseStatus(line) {
+      const lightMatch = line.match(/조도:\s*(\d+)/);
+      const motionMatch = line.match(/움직임:\s*([^|]+)/);
+      const moodMatch = line.match(/무드등:\s*([^|]+)/);
+      const switchMatch = line.match(/스위치등:\s*(ON|OFF)/);
+
+      if (lightMatch) {
+        const val = parseInt(lightMatch[1], 10);
+        document.getElementById('lightVal').textContent = val;
+        document.getElementById('lightDesc').textContent = val < 520 ? '어두움 (자동 점등 조건 충족)' : '밝음 (자동 점등 차단)';
+      }
+      if (motionMatch) {
+        const mText = motionMatch[1].trim();
+        const el = document.getElementById('motionVal');
+        el.textContent = mText;
+        el.className = mText.includes('감지') ? 'card-value active-glow' : 'card-value';
+      }
+      if (moodMatch) {
+        document.getElementById('moodVal').textContent = moodMatch[1].trim();
+      }
+      if (switchMatch) {
+        const state = switchMatch[1];
+        const el = document.getElementById('switchVal');
+        const btn = document.getElementById('switchBtn');
+        el.textContent = state;
+        if (state === 'ON') {
+          el.className = 'card-value active-glow';
+          btn.classList.add('switch-on');
+        } else {
+          el.className = 'card-value';
+          btn.classList.remove('switch-on');
+        }
+      }
+    }
+
+    async function sendCmd(cmd) {
+      if (!isConnected || !writer) {
+        alert('먼저 상단의 [블루투스 연결] 버튼을 눌러 COM5를 연결해 주세요.');
+        return;
+      }
+      await writer.write(cmd);
+    }
+
+    function updateConnUI(connected) {
+      const badge = document.getElementById('connStatus');
+      const btn = document.getElementById('connectBtn');
+      if (connected) {
+        badge.textContent = '무선 연결됨 (HC-06)';
+        badge.classList.add('connected');
+        btn.textContent = '연결 해제';
+        btn.classList.add('disconnect');
+      } else {
+        badge.textContent = '연결 안 됨 (HC-06 / COM5)';
+        badge.classList.remove('connected');
+        btn.textContent = '블루투스 연결';
+        btn.classList.remove('disconnect');
+      }
+    }
+
+    function appendLog(msg) {
+      const box = document.getElementById('logBox');
+      box.innerHTML += `<div>${msg}</div>`;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    window.addEventListener('beforeunload', () => {
+      if (isConnected) disconnectSerial();
+    });
+  </script>
+</body>
+</html>
